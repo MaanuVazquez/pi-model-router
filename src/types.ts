@@ -5,16 +5,20 @@ export type UserMessage = Extract<ModelRouteRequest["messages"][number], { role:
 
 export type RoutingTier = "cheap" | "general" | "thinking";
 
-export type RoutingOption = RoutingTier | "classifier";
-
 export interface ModelReference {
 	provider: string;
 	id: string;
 }
 
+export type RoutingChoice = ["classifier", ModelReference?] | [RoutingTier, ModelReference[]];
+
 export interface RoutingSettings {
-	tiers: Partial<Record<RoutingTier, ModelReference>>;
+	tiers: Partial<Record<RoutingTier, ModelReference[]>>;
 	classifier?: ModelReference;
+}
+
+export interface RoutingState {
+	tier: RoutingTier;
 }
 
 export interface RoutingInput {

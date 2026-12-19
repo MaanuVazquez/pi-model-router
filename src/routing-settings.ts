@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { ROUTING_TIERS } from "./constants.ts";
-import type { ModelReference, RoutingOption, RoutingSettings } from "./types.ts";
+import type { ModelReference, RoutingChoice, RoutingSettings } from "./types.ts";
 
 function settingsPath(): string {
 	return join(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"), "model-router.json");
@@ -37,8 +37,13 @@ export async function loadRoutingSettings(): Promise<RoutingSettings> {
 			const values = parsed.tiers as Record<string, unknown>;
 			const legacyKeys = { cheap: "luna", general: "sol", thinking: "astra" } as const;
 			for (const tier of ROUTING_TIERS) {
-				const model = modelReference(values[tier] ?? values[legacyKeys[tier]]);
-				if (model) settings.tiers[tier] = model;
+				const value = values[tier] ?? values[legacyKeys[tier]];
+				const models = new Map<string, ModelReference>();
+				for (const entry of Array.isArray(value) ? value : [value]) {
+					const model = modelReference(entry);
+					if (model) models.set(`${model.provider}/${model.id}`, model);
+				}
+				if (models.size) settings.tiers[tier] = [...models.values()];
 			}
 		}
 		return settings;
@@ -47,13 +52,14 @@ export async function loadRoutingSettings(): Promise<RoutingSettings> {
 	}
 }
 
-export async function saveRoutingChoice(option: RoutingOption, model?: ModelReference): Promise<void> {
+export async function saveRoutingChoice(...choice: RoutingChoice): Promise<void> {
 	const path = settingsPath();
 	const directory = dirname(path);
 	await mkdir(directory, { recursive: true, mode: 0o700 });
 	const settings = await loadRoutingSettings();
-	if (option === "classifier") settings.classifier = model;
-	else if (model) settings.tiers[option] = model;
+	const [option, models] = choice;
+	if (option === "classifier") settings.classifier = models;
+	else settings.tiers[option] = models;
 	const temporaryPath = join(directory, `.model-router-${randomUUID()}.tmp`);
 	try {
 		await writeFile(temporaryPath, `${JSON.stringify(settings, null, 2)}\n`, { flag: "wx", mode: 0o600 });

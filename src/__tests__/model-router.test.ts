@@ -120,5 +120,5 @@ test("routes new turns, keeps the active model, and logs decisions only when ena
 
 	available.splice(0, 1);
 	await assert.rejects(async () => route({ ...request, reason: "direct" } as ModelRouteRequest, ctx),
-		/openai\/gpt-6-luna is unavailable.*\/model-router cheap/);
+		/No configured models are available.*\/model-router cheap/);
 });

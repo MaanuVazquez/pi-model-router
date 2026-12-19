@@ -2,15 +2,22 @@ import type { ClassifierContext } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ModelRouteRequest } from "@earendil-works/pi-coding-agent";
 import {
 	AUTOMATIC_CLASSIFIER, CLASSIFIERS, MIN_TIER_PROBABILITY, PROVIDER, ROUTER_DEFAULT_SETUP,
-	ROUTER_ID, ROUTER_PROVIDER, ROUTER_SETUP, ROUTING_OPTIONS, ROUTING_TIERS, TASK_TIERS,
+	ROUTER_ID, ROUTER_PROVIDER, ROUTER_SETUP, ROUTING_OPTIONS, ROUTING_TIERS, SAVE_MODEL_ORDER, TASK_TIERS,
 } from "./constants.ts";
+import { availableModel, failoverModel, registerFailoverRecovery } from "./routing-failover.ts";
 import { logRoutingDecision } from "./routing-log.ts";
 import { registerRoutingReport } from "./routing-report.ts";
 import { loadRoutingSettings, saveRoutingChoice } from "./routing-settings.ts";
-import type { ClassifierAttempt, ModelReference, RoutingInput, RoutingSettings, RoutingTier, UserMessage } from "./types.ts";
+import type { ClassifierAttempt, ModelReference, RoutingInput, RoutingSettings, RoutingState, RoutingTier, UserMessage } from "./types.ts";
 
 function modelLabel(model: ModelReference): string {
 	return `${model.provider}/${model.id}`;
+}
+
+function modelOrder(label: string, models?: ModelReference[]): string {
+	return models?.length
+		? `${label}:\n${models.map((model, index) => `  ${index + 1}. ${modelLabel(model)}`).join("\n")}`
+		: `${label}: not set`;
 }
 
 function userText(message?: UserMessage): string {
@@ -79,6 +86,7 @@ async function classifyTask(input: RoutingInput, registry: ExtensionContext["mod
 
 export default function (pi: ExtensionAPI) {
 	registerRoutingReport(pi);
+	const takeRecoveryModel = registerFailoverRecovery(pi);
 	pi.on("session_start", async (_event, ctx) => {
 		if (!ctx.hasUI) return;
 		try {
@@ -104,55 +112,74 @@ export default function (pi: ExtensionAPI) {
 				ctx.ui.notify("Could not read saved routing choices. Check the Pi agent directory permissions.", "warning");
 				return;
 			}
-			const labels = ROUTING_OPTIONS.map((option) => {
-				const configured = option === "classifier" ? settings.classifier : settings.tiers[option];
-				if (configured) return `${option} (${modelLabel(configured)})`;
-				return option === "classifier" ? "classifier (automatic)" : option;
-			});
-			const index = argument
-				? ROUTING_OPTIONS.findIndex((option) => option === argument)
-				: labels.indexOf(await ctx.ui.select("Choose a routing setting", labels) ?? "");
-			const option = ROUTING_OPTIONS[index];
+			const summary = [
+				"Choose a routing setting\n",
+				...ROUTING_TIERS.map((tier) => modelOrder(tier, settings.tiers[tier])),
+				`classifier: ${settings.classifier ? modelLabel(settings.classifier) : "automatic"}`,
+			].join("\n");
+			const choice = argument || await ctx.ui.select(summary, [...ROUTING_OPTIONS]);
+			const option = ROUTING_OPTIONS.find((option) => option === choice);
 			if (!option) {
 				if (argument) ctx.ui.notify("Usage: /model-router [cheap|general|thinking|classifier]", "warning");
 				return;
 			}
 
 			try {
-				const available = option === "classifier"
-					? await ctx.modelRegistry.getAvailableOfType("classifier")
-					: ctx.modelRegistry.getAvailable().filter((model) => model.api !== "pi-virtual");
-				if (option !== "classifier" && !available.length) {
-					ctx.ui.notify("No chat models are available. Check provider credentials and the Pi model catalog.", "warning");
-					return;
-				}
-				const choices = available.map(modelLabel);
-				if (option === "classifier") choices.unshift(AUTOMATIC_CLASSIFIER);
-				const selected = await ctx.ui.select(
-					option === "classifier" ? "Choose a classifier" : `Choose model for ${option} tasks`,
-					choices,
-				);
-				if (!selected) return;
-				const model = available.find((candidate) => modelLabel(candidate) === selected);
-				if (!model && !(option === "classifier" && selected === AUTOMATIC_CLASSIFIER)) return;
-				await saveRoutingChoice(option, model && { provider: model.provider, id: model.id });
 				if (option === "classifier") {
+					const available = await ctx.modelRegistry.getAvailableOfType("classifier");
+					const selected = await ctx.ui.select("Choose a classifier", [AUTOMATIC_CLASSIFIER, ...available.map(modelLabel)]);
+					const model = available.find((candidate) => modelLabel(candidate) === selected);
+					if (!model && selected !== AUTOMATIC_CLASSIFIER) return;
+					await saveRoutingChoice(option, model && { provider: model.provider, id: model.id });
 					ctx.ui.notify(model ? `Saved ${selected} as the routing classifier.` : "Restored automatic classifier selection.", "info");
 					return;
 				}
+				const remaining = new Map(ctx.modelRegistry.getAvailable().filter((model) => model.api !== "pi-virtual")
+					.map(({ provider, id }) => [modelLabel({ provider, id }), { provider, id }]));
+				if (!remaining.size) {
+					ctx.ui.notify("No chat models are available. Check provider credentials and the Pi model catalog.", "warning");
+					return;
+				}
+				const models: ModelReference[] = [];
+				while (true) {
+					const selected = await ctx.ui.select(
+						`Choose ${option} model ${models.length + 1} in priority order\n\n${models.length
+							? modelOrder("New order", models)
+							: modelOrder("Saved order", settings.tiers[option])}`,
+						models.length ? [SAVE_MODEL_ORDER, ...remaining.keys()] : [...remaining.keys()],
+					);
+					if (!selected) return;
+					if (selected === SAVE_MODEL_ORDER && models.length) break;
+					const model = remaining.get(selected);
+					if (!model) return;
+					models.push(model);
+					remaining.delete(selected);
+				}
+				await saveRoutingChoice(option, models);
 				const complete = ROUTING_TIERS.every((tier) => tier === option || settings.tiers[tier]);
-				ctx.ui.notify(`Saved ${selected} for ${option} tasks.${complete && !settings.tiers[option] ? ` ${ROUTER_DEFAULT_SETUP}` : ""}`, "info");
+				ctx.ui.notify(`Saved ${models.map(modelLabel).join(", ")} for ${option} tasks.${complete && !settings.tiers[option] ? ` ${ROUTER_DEFAULT_SETUP}` : ""}`, "info");
 			} catch {
 				ctx.ui.notify("Could not save the routing choice. Check the Pi agent directory permissions.", "warning");
 			}
 		},
 	});
-	pi.registerVirtualModel({
+	pi.registerVirtualModel<RoutingState>({
 		provider: ROUTER_PROVIDER,
 		id: ROUTER_ID,
 		name: "Auto",
 		thinkingLevels: ["low", "medium", "high", "xhigh", "max"],
 		async route(request, { modelRegistry }) {
+			request.signal?.throwIfAborted();
+			if (request.reason !== "direct") {
+				const recovery = takeRecoveryModel();
+				if (recovery) return { model: recovery, thinkingLevel: request.thinkingLevel };
+			}
+			const tierOnRetry = request.state?.tier;
+			const failed = request.reason === "retry" ? request.failed : undefined;
+			if (tierOnRetry && failed) {
+				const next = await failoverModel(modelRegistry, tierOnRetry, failed.message);
+				if (next) return { model: next, thinkingLevel: request.thinkingLevel };
+			}
 			const sticky = request.reason === "retry"
 				? request.failed ?? request.previous
 				: request.reason === "continuation" ? request.previous : undefined;
@@ -169,20 +196,18 @@ export default function (pi: ExtensionAPI) {
 				: request.reason === "direct" ? "cheap" : "general";
 			const configured = mappings[tier];
 			if (!configured) throw new Error(ROUTER_SETUP);
-			const reference = `${configured.provider}/${configured.id}`;
-			const model = modelRegistry.getAvailable().find((candidate) => candidate.api !== "pi-virtual" &&
-				candidate.provider === configured.provider && candidate.id === configured.id);
-			if (!model) throw new Error(`${reference} is unavailable. Run /model-router ${tier} to choose an available model.`);
+			const model = availableModel(modelRegistry, configured);
+			if (!model) throw new Error(`No configured models are available. Run /model-router ${tier} to choose an available model.`);
 			if (input) {
 				await logRoutingDecision({
 					timestamp: new Date().toISOString(), selectedTier: tier, input, attempts,
-					preferredModel: reference,
+					preferredModel: modelLabel(configured[0]),
 					selectedModel: model.provider === PROVIDER ? model.id : `${model.provider}/${model.id}`,
 					requestedThinkingLevel: request.thinkingLevel,
 				});
 				request.signal?.throwIfAborted();
 			}
-			return { model, thinkingLevel: request.thinkingLevel };
+			return { model, thinkingLevel: request.thinkingLevel, state: { tier } };
 		},
 	});
 }

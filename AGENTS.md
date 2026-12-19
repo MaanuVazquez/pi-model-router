@@ -4,7 +4,7 @@
 
 This repository contains a Pi extension that selects a configured chat model for each new user turn. The virtual model is `@maanuvazquez/auto`.
 
-The router asks the Jev classifier first. It uses Luna Decisions if Jev is missing or fails. It accepts a tier only when its probability is at least 55%. Otherwise, it selects the general tier. Set the three tier models with `/model-router` before using the virtual model. Read `docs/README.md` for setup and `docs/classifier-evaluation.md` for classifier results.
+The router asks the Jev classifier first. It uses Luna Decisions if Jev is missing or fails. It accepts a tier only when its probability is at least 55%. Otherwise, it selects the general tier. Set at least one model per tier with `/model-router` before using the virtual model. Each tier can have an ordered list of backups for rate limits and quota errors. Read `docs/README.md` for setup and `docs/classifier-evaluation.md` for classifier results.
 
 ## Project layout
 

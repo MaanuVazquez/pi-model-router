@@ -46,11 +46,11 @@ To remove the package, run `pi remove "$PWD"` from the package directory. Add `-
 
 A new installation does not assign any chat models or change your default model.
 
-1. Run `/model-router` to choose a tier and assign one of Pi's available chat models. Repeat for cheap, general, and thinking.
+1. Run `/model-router` and choose a tier. Select a primary chat model, then select backups in the order Pi should try them. Choose **Save model order** to apply the list. Repeat for cheap, general, and thinking.
 2. Open `/model` and highlight `@maanuvazquez/auto`.
 3. Press **Ctrl+S** to set it as the default for new sessions.
 
-The tier picker shows saved models in parentheses. To go directly to a tier's model picker, run a command such as `/model-router cheap`. The extension stores your choices in `model-router.json` in the Pi agent directory. They apply to all sessions that use that directory. Existing choices still apply. If you used `openai/auto` before, select the new virtual model in step 2.
+Run `/model-router` to see every saved model on its own numbered line under its tier. The model picker shows the saved order before your first selection. It then shows the new order as you select models. To replace a tier's list, run a command such as `/model-router cheap` and select the full list again. Press **Esc** to cancel without changing the saved list. The extension stores your choices in `model-router.json` in the Pi agent directory. They apply to all sessions that use that directory. An existing single-model setting still works. If you used `openai/auto` before, select the new virtual model in step 2.
 
 ## Choose a classifier
 
@@ -68,11 +68,13 @@ Choose **Automatic (Jev, then Luna Decisions)** to restore the default classifie
 
 Luna Decisions is a classifier. It does not set the chat model for any tier.
 
-In automatic mode, the router tries hosted Jev first. If Jev is unavailable or returns an error, such as a quota or rate limit, the router tries Luna Decisions. If neither classifier is available or both return errors, the router uses the general tier. A successful classifier result below 55% also uses the general tier without a second classifier call. If the model assigned to the selected tier is unavailable, the router asks you to choose another model for that tier. It does not substitute another chat model.
+In automatic mode, the router tries hosted Jev first. If Jev is unavailable or returns an error, such as a quota or rate limit, the router tries Luna Decisions. If neither classifier is available or both return errors, the router uses the general tier. A successful classifier result below 55% also uses the general tier without a second classifier call.
 
 The classifier gets up to 8,000 characters from the current user message and 2,000 from the previous user message. It gets an image flag but no image data, tool output, or separate repository files. The classifier provider receives this input. In automatic mode, TypeSafe receives it when Jev is called, and OpenAI receives it when Luna Decisions is called.
 
-Tool follow-ups and retries keep the previous route when Pi provides it. Direct requests, such as compaction summaries, prefer the cheap tier. Pi passes the selected thinking level to the chosen chat model and clamps it to the model's supported levels.
+For each new user turn, the router starts with the first available model in the selected tier. If a provider reports a rate limit or a usage quota error, the router moves to the next available model in that tier and resumes the same turn. It does not switch tiers or return to an earlier model during failover. If there is no backup left, Pi handles the error as usual. A new user turn starts at the top of its list again.
+
+Tool follow-ups stay on the model that answered last. Retries for other errors stay on the failed model. Direct requests, such as compaction summaries, use the first available cheap model but do not switch models after a provider error. Pi clamps the requested thinking level to the chosen model's supported levels.
 
 ## Record routing decisions
 

@@ -45,9 +45,10 @@ test("/model-router saves tier models and lets users select or reset the routing
 	const jev = { provider: "typesafe", id: "jev-latest" };
 	const custom = { provider: "openai", id: "decisions/test" };
 	let classifiers = [jev, custom];
-	const selections = ["anthropic/claude-haiku"];
+	const selections = ["anthropic/claude-haiku", "openai/gpt-6-luna", "Save model order"];
 	let classifierOptions: string[] = [];
-	let tierOptions: string[] = [];
+	let routingSummary = "";
+	const tierPrompts: string[] = [];
 	let notice = "";
 	const ctx = {
 		modelRegistry: {
@@ -62,40 +63,43 @@ test("/model-router saves tier models and lets users select or reset the routing
 		},
 		ui: {
 			async select(title: string, options: string[]) {
-				if (title === "Choose a routing setting") {
-					tierOptions = options;
+				if (title.startsWith("Choose a routing setting")) {
+					routingSummary = title;
 					return options.find((option) => option === "cheap");
 				}
 				if (title === "Choose a classifier") classifierOptions = options;
-				return selections.shift();
+				if (title.startsWith("Choose cheap model")) tierPrompts.push(title);
+				const selected = selections.shift();
+				if (selected) assert.ok(options.includes(selected), `Missing option: ${selected}`);
+				return selected;
 			},
 			notify(message: string) { notice = message; },
 		},
 	} as unknown as ExtensionCommandContext;
 
 	await command.handler("", ctx);
-	assert.deepEqual(tierOptions, [
-		"cheap",
-		"general (google/gemini-standard)",
-		"thinking (openai/gpt-6.2-astra)",
-		"classifier (automatic)",
-	]);
-	assert.match(notice, /Saved anthropic\/claude-haiku for cheap tasks/);
+	assert.match(routingSummary, /cheap: not set\ngeneral:\n  1\. google\/gemini-standard\nthinking:\n  1\. openai\/gpt-6.2-astra\nclassifier: automatic/);
+	assert.match(tierPrompts.at(-1) ?? "", /New order:\n  1\. anthropic\/claude-haiku\n  2\. openai\/gpt-6-luna/);
+	assert.match(notice, /Saved anthropic\/claude-haiku, openai\/gpt-6-luna for cheap tasks/);
 	assert.match(notice, /Ctrl\+S on @maanuvazquez\/auto/);
-	const settings = JSON.parse(await readFile(join(directory, "model-router.json"), "utf8")) as {
-		tiers: {
-			cheap: { provider: string; id: string };
-			general: { provider: string; id: string };
-		};
-	};
-	assert.deepEqual(settings.tiers.cheap, { provider: "anthropic", id: "claude-haiku" });
-	assert.deepEqual(settings.tiers.general, { provider: "google", id: "gemini-standard" });
+	const path = join(directory, "model-router.json");
+	const saved = await readFile(path, "utf8");
+	assert.deepEqual(JSON.parse(saved), {
+		tiers: { cheap: [available[3], available[0]], general: [available[4]], thinking: [available[2]] },
+	});
+
+	selections.push("openai/gpt-6-luna");
+	const promptCount = tierPrompts.length;
+	await command.handler("cheap", ctx);
+	assert.match(tierPrompts[promptCount], /Saved order:\n  1\. anthropic\/claude-haiku\n  2\. openai\/gpt-6-luna/);
+	assert.equal(await readFile(path, "utf8"), saved);
 
 	selections.push("openai/decisions/test");
 	await command.handler("classifier", ctx);
 	assert.deepEqual(classifierOptions, ["Automatic (Jev, then Luna Decisions)", "typesafe/jev-latest", "openai/decisions/test"]);
 	await command.handler("", ctx);
-	assert.ok(tierOptions.includes("classifier (openai/decisions/test)"));
+	assert.match(routingSummary, /cheap:\n  1\. anthropic\/claude-haiku\n  2\. openai\/gpt-6-luna\n/);
+	assert.match(routingSummary, /classifier: openai\/decisions\/test/);
 
 	const route = () => virtualModel.route({
 		reason: "user", messages: [{ role: "user", content: "Small task", timestamp: 1 }], thinkingLevel: "medium",
