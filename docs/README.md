@@ -52,6 +52,8 @@ A new installation does not assign any chat models or change your default model.
 
 Run `/model-router` to see every saved model on its own numbered line under its tier. The model picker shows the saved order before your first selection. It then shows the new order as you select models. To replace a tier's list, run a command such as `/model-router cheap` and select the full list again. Press **Esc** to cancel without changing the saved list. The extension stores your choices in `model-router.json` in the Pi agent directory. They apply to all sessions that use that directory. An existing single-model setting still works. If you used `openai/auto` before, select the new virtual model in step 2.
 
+In the terminal model picker, type part of a provider name or model ID to filter the list as you type. Use the arrow keys to move through the matches and press **Enter** to select one. Clear the search to show all choices again. The pickers offer only models that Pi marks as available with the current provider credentials. The overview still shows saved models if they are no longer available.
+
 ## Choose a classifier
 
 Run `/model-router classifier`, or choose **classifier** in the `/model-router` menu. Pi lists available classifier models separately from chat models. The menu shows your saved choice.

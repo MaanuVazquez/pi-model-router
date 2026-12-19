@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, ExtensionVirtualModel, ModelRouteRequest } from "@earendil-works/pi-coding-agent";
+import { getKeybindings } from "@earendil-works/pi-tui";
 import router from "../model-router.ts";
 
 test("/model-router saves tier models and lets users select or reset the routing classifier", async (t) => {
@@ -35,6 +36,7 @@ test("/model-router saves tier models and lets users select or reset the routing
 		{ provider: "openai", id: "gpt-6.2-astra" },
 		{ provider: "anthropic", id: "claude-haiku" },
 		{ provider: "google", id: "gemini-standard" },
+		{ provider: "anthropic", id: "unavailable-model" },
 	];
 	await writeFile(join(directory, "model-router.json"), JSON.stringify({
 		tiers: {
@@ -46,6 +48,7 @@ test("/model-router saves tier models and lets users select or reset the routing
 	const custom = { provider: "openai", id: "decisions/test" };
 	let classifiers = [jev, custom];
 	const selections = ["anthropic/claude-haiku", "openai/gpt-6-luna", "Save model order"];
+	const chatOptions: string[][] = [];
 	let classifierOptions: string[] = [];
 	let routingSummary = "";
 	const tierPrompts: string[] = [];
@@ -54,6 +57,7 @@ test("/model-router saves tier models and lets users select or reset the routing
 		modelRegistry: {
 			getAvailable: () => available,
 			async getAvailableOfType(type: string, provider?: string) {
+				if (type === "chat") return available.slice(0, -1);
 				return type === "classifier" ? classifiers.filter((model) => !provider || model.provider === provider) : [];
 			},
 			classify: async (model: typeof custom) => {
@@ -68,7 +72,10 @@ test("/model-router saves tier models and lets users select or reset the routing
 					return options.find((option) => option === "cheap");
 				}
 				if (title === "Choose a classifier") classifierOptions = options;
-				if (title.startsWith("Choose cheap model")) tierPrompts.push(title);
+				if (title.startsWith("Choose cheap model")) {
+					tierPrompts.push(title);
+					chatOptions.push(options);
+				}
 				const selected = selections.shift();
 				if (selected) assert.ok(options.includes(selected), `Missing option: ${selected}`);
 				return selected;
@@ -78,6 +85,7 @@ test("/model-router saves tier models and lets users select or reset the routing
 	} as unknown as ExtensionCommandContext;
 
 	await command.handler("", ctx);
+	assert.ok(!chatOptions[0].includes("anthropic/unavailable-model"));
 	assert.match(routingSummary, /cheap: not set\ngeneral:\n  1\. google\/gemini-standard\nthinking:\n  1\. openai\/gpt-6.2-astra\nclassifier: automatic/);
 	assert.match(tierPrompts.at(-1) ?? "", /New order:\n  1\. anthropic\/claude-haiku\n  2\. openai\/gpt-6-luna/);
 	assert.match(notice, /Saved anthropic\/claude-haiku, openai\/gpt-6-luna for cheap tasks/);
@@ -114,4 +122,30 @@ test("/model-router saves tier models and lets users select or reset the routing
 
 	await command.handler("unknown", ctx);
 	assert.match(notice, /Usage: \/model-router/);
+
+	let screens = 0;
+	await command.handler("cheap", {
+		...ctx,
+		mode: "tui",
+		ui: {
+			...ctx.ui,
+			async custom(factory) {
+				return new Promise((done) => {
+					const tui = { requestRender() {} } as Parameters<typeof factory>[0];
+					const theme = { fg: (_color: string, value: string) => value } as Parameters<typeof factory>[1];
+					const picker = factory(tui, theme, getKeybindings() as Parameters<typeof factory>[2], done);
+					assert.ok(!(picker instanceof Promise));
+					if (screens++ === 0) {
+						assert.doesNotMatch(picker.render(100).join("\n"), /unavailable-model|Search models/);
+						for (const key of "GEMINI") picker.handleInput?.(key);
+						const filtered = picker.render(100).join("\n");
+						assert.match(filtered, /→ google\/gemini-standard/);
+						assert.doesNotMatch(filtered, /openai\/gpt-6\.2-sol/);
+					}
+					picker.handleInput?.("\r");
+				});
+			},
+		},
+	});
+	assert.match(notice, /Saved google\/gemini-standard for cheap tasks/);
 });

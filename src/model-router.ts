@@ -4,6 +4,7 @@ import {
 	AUTOMATIC_CLASSIFIER, CLASSIFIERS, MIN_TIER_PROBABILITY, PROVIDER, ROUTER_DEFAULT_SETUP,
 	ROUTER_ID, ROUTER_PROVIDER, ROUTER_SETUP, ROUTING_OPTIONS, ROUTING_TIERS, SAVE_MODEL_ORDER, TASK_TIERS,
 } from "./constants.ts";
+import { selectModel } from "./model-picker.ts";
 import { availableModel, failoverModel, registerFailoverRecovery } from "./routing-failover.ts";
 import { logRoutingDecision } from "./routing-log.ts";
 import { registerRoutingReport } from "./routing-report.ts";
@@ -127,14 +128,15 @@ export default function (pi: ExtensionAPI) {
 			try {
 				if (option === "classifier") {
 					const available = await ctx.modelRegistry.getAvailableOfType("classifier");
-					const selected = await ctx.ui.select("Choose a classifier", [AUTOMATIC_CLASSIFIER, ...available.map(modelLabel)]);
+					const selected = await selectModel(ctx, "Choose a classifier", [AUTOMATIC_CLASSIFIER, ...available.map(modelLabel)]);
 					const model = available.find((candidate) => modelLabel(candidate) === selected);
 					if (!model && selected !== AUTOMATIC_CLASSIFIER) return;
 					await saveRoutingChoice(option, model && { provider: model.provider, id: model.id });
 					ctx.ui.notify(model ? `Saved ${selected} as the routing classifier.` : "Restored automatic classifier selection.", "info");
 					return;
 				}
-				const remaining = new Map(ctx.modelRegistry.getAvailable().filter((model) => model.api !== "pi-virtual")
+				const available = await ctx.modelRegistry.getAvailableOfType("chat");
+				const remaining = new Map(available.filter((model) => model.api !== "pi-virtual")
 					.map(({ provider, id }) => [modelLabel({ provider, id }), { provider, id }]));
 				if (!remaining.size) {
 					ctx.ui.notify("No chat models are available. Check provider credentials and the Pi model catalog.", "warning");
@@ -142,7 +144,8 @@ export default function (pi: ExtensionAPI) {
 				}
 				const models: ModelReference[] = [];
 				while (true) {
-					const selected = await ctx.ui.select(
+					const selected = await selectModel(
+						ctx,
 						`Choose ${option} model ${models.length + 1} in priority order\n\n${models.length
 							? modelOrder("New order", models)
 							: modelOrder("Saved order", settings.tiers[option])}`,

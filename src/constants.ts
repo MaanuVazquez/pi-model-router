@@ -4,6 +4,7 @@ export const ROUTER_ID = "auto";
 export const ROUTING_TIERS = ["cheap", "general", "thinking"] as const;
 export const ROUTING_OPTIONS = [...ROUTING_TIERS, "classifier"] as const;
 export const AUTOMATIC_CLASSIFIER = "Automatic (Jev, then Luna Decisions)";
+export const MODEL_PICKER_ROWS = 10;
 export const SAVE_MODEL_ORDER = "Save model order";
 export const USAGE_ERROR = /\b429\b|rate[-_ ]?limit|too many requests|usage[-_ ](?:limit|not[-_ ]included)|(?:Go|Free)UsageLimitError|insufficient[_ ]quota|quota (?:exceeded|exhausted)|out of budget|credit balance|billing (?:limit|hard limit)|allowance reached|"code"\s*:\s*"?1308\b/i;
 export const ANTIGRAVITY_TURN_LIMIT = /\bthe current turn is too large for antigravity\b/i;
