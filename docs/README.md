@@ -88,6 +88,14 @@ Run `/model-router-should cheap`, `/model-router-should coding`, or `/model-rout
 
 The private `model-router.json` file stores up to 60 examples, with up to six recent examples for each working directory. Each example includes up to 2,000 characters of prompt text. The router sends the example text and tier to the active classifier provider, but does not send the example's directory path or hash. This happens even when routing logs are off. Do not correct prompts that contain secrets or data you cannot send to the classifier. Older hash-only corrections still match exact prompts. To teach the classifier from one, correct that prompt again.
 
+## Try an explicit model handoff
+
+Routine requests still use normal automatic routing. For a harder task with separable work, run `/skill:model-handoff Use provider/model:low for the workers. <task>` in a harness with a subagent tool. Replace `provider/model:low` with a cheap physical model and supported effort. Run `/reload` first if the skill is not in the command list. Without the package installed, start Pi with `--skill ./skills/model-handoff` from this directory.
+
+The main model can ask a read-only worker to map the code. It then writes a bounded plan and acceptance checks before it delegates edits. The worker stops if the plan does not fit. The main model reviews the result and runs the checks before it reports completion. The skill does not switch models after the first edit or change the router's failover policy.
+
+To compare the pilot with normal routing, run the same tasks in fresh sessions from the same clean Git revision. Use normal routing for routine control tasks. For mixed tasks, keep the main model and effort the same in both runs and use the handoff skill in only one run. Check the final result against the same acceptance checks. Compare total elapsed time and token use across the main session and workers, including failed calls and escalations. This is an opt-in pilot. Do not assume that a cheaper worker makes the full task cheaper.
+
 ## Set model availability from other extensions
 
 Other extensions can set or clear a model's availability timestamp in two ways:

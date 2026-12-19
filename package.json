@@ -13,6 +13,9 @@
   "pi": {
     "extensions": [
       "./src/model-router.ts"
+    ],
+    "skills": [
+      "./skills/model-handoff"
     ]
   },
   "scripts": {
