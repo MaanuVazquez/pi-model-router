@@ -23,10 +23,25 @@ export type RoutingChoice = ["classifier", ModelReference?] | [RoutingTier, Mode
 export interface RoutingSettings {
 	tiers: Partial<Record<RoutingTier, ModelReference[]>>;
 	classifier?: ModelReference;
+	corrections?: Partial<Record<string, RoutingTier>>;
+	examples?: RoutingExample[];
+}
+
+export interface RoutingExample {
+	cwd: string;
+	promptKey: string;
+	task: string;
+	tier: RoutingTier;
+}
+
+export interface RoutingReply {
+	label: string;
+	promptKey?: string;
 }
 
 export interface RoutingState {
 	tier: RoutingTier;
+	promptKey?: string;
 }
 
 export interface RoutingInput {
@@ -45,6 +60,7 @@ export interface ClassifierAttempt {
 export interface RoutingLogEntry {
 	timestamp: string;
 	selectedTier?: RoutingTier;
+	corrected?: true;
 	input: RoutingInput;
 	attempts: ClassifierAttempt[];
 	preferredModel: string;
@@ -52,6 +68,6 @@ export interface RoutingLogEntry {
 	requestedThinkingLevel: ModelRouteRequest["thinkingLevel"];
 }
 
-export interface RoutingReportEntry extends Pick<RoutingLogEntry, "timestamp" | "attempts" | "selectedTier"> {
+export interface RoutingReportEntry extends Pick<RoutingLogEntry, "timestamp" | "attempts" | "selectedTier" | "corrected"> {
 	selectedModel: string;
 }

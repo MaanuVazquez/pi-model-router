@@ -29,6 +29,7 @@ async function routingReport(path: string, review: boolean): Promise<string> {
 		const routes = new Map<string, number>();
 		const general = { accepted: 0, lowCheap: 0, noChoice: 0, other: 0 };
 		const candidates: string[] = [];
+		let corrected = 0;
 		let eligible = 0;
 		let skipped = 0;
 		let lineNumber = 0;
@@ -45,6 +46,10 @@ async function routingReport(path: string, review: boolean): Promise<string> {
 			if (timestamp < now - REPORT_WINDOW_MS || timestamp > now) continue;
 
 			routes.set(entry.selectedModel, (routes.get(entry.selectedModel) ?? 0) + 1);
+			if (entry.corrected === true) {
+				corrected++;
+				continue;
+			}
 			const legacyLog = !entry.selectedTier;
 			const isGeneralRoute = entry.selectedTier ? entry.selectedTier === "general" : entry.selectedModel === SOL;
 			if (!isGeneralRoute) continue;
@@ -73,6 +78,7 @@ async function routingReport(path: string, review: boolean): Promise<string> {
 			`Routes: Luna ${routes.get(LUNA) ?? 0}, Sol ${routes.get(SOL) ?? 0}, Astra ${routes.get(ASTRA) ?? 0}${[...routes.keys()].some((model) => model !== LUNA && model !== SOL && model !== ASTRA) ? `, other models ${[...routes].filter(([model]) => model !== LUNA && model !== SOL && model !== ASTRA).map(([model, count]) => `${model} ${count}`).join(", ")}` : ""}.`,
 			`General routes: accepted general ${general.accepted}, low-confidence cheap ${general.lowCheap}, no classifier choice ${general.noChoice}, other ${general.other}.`,
 			`A ${REPORT_CHEAP_PROBABILITY * 100}% cheap threshold would reconsider ${eligible} general routes.`,
+			...(corrected ? [`Applied prompt corrections: ${corrected}.`] : []),
 			...(skipped ? [`Skipped ${skipped} invalid log lines.`] : []),
 			...(candidates.length ? ["Review the most recent candidates by line number in the local log:", ...candidates] : []),
 		].join("\n");

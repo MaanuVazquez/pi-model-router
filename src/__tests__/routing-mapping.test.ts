@@ -24,6 +24,7 @@ test("/model-router saves tier models and lets users select or reset the routing
 		registerCommand(name: string, options: Parameters<ExtensionAPI["registerCommand"]>[1]) {
 			if (name === "model-router") command = options;
 		},
+		registerEntryRenderer() {},
 		registerVirtualModel(model: ExtensionVirtualModel) { definition = model; },
 	} as unknown as ExtensionAPI);
 	assert.ok(command);
@@ -55,9 +56,9 @@ test("/model-router saves tier models and lets users select or reset the routing
 	let notice = "";
 	const ctx = {
 		modelRegistry: {
-			getAvailable: () => available,
+			getAvailable: () => available.filter((model) => model.id !== "claude-haiku"),
 			async getAvailableOfType(type: string, provider?: string) {
-				if (type === "chat") return available.slice(0, -1);
+				if (type === "chat") return available.slice(0, -1).filter((model) => !provider || model.provider === provider);
 				return type === "classifier" ? classifiers.filter((model) => !provider || model.provider === provider) : [];
 			},
 			classify: async (model: typeof custom) => {

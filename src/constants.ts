@@ -3,6 +3,11 @@ export const ROUTER_PROVIDER = "@maanuvazquez";
 export const ROUTER_ID = "auto";
 export const ROUTING_TIERS = ["cheap", "general", "thinking"] as const;
 export const ROUTING_OPTIONS = [...ROUTING_TIERS, "classifier"] as const;
+export const ROUTING_TIER_LABELS = { cheap: "cheap", general: "coding", thinking: "thinking" } as const;
+export const ROUTING_REPLY_ENTRY = "model-router:reply";
+export const ROUTING_EXAMPLES_PER_DIRECTORY = 6;
+export const ROUTING_EXAMPLES_LIMIT = 60;
+export const ROUTING_EXAMPLE_CHARS = 2_000;
 export const AUTOMATIC_CLASSIFIER = "Automatic (Jev, then Luna Decisions)";
 export const MODEL_PICKER_ROWS = 10;
 export const SAVE_MODEL_ORDER = "Save model order";
@@ -26,7 +31,7 @@ export const CLASSIFIERS = [
 ] as const;
 
 export const TASK_TIERS = {
-	cheap: "A short answer, a simple lookup, or a small edit with clear instructions.",
-	general: "Standard implementation, code review, analysis, or debugging with a clear scope.",
+	cheap: "Routine work with a clear goal. Examples: split completed changes into related commits and push; look up the next GitHub issue using the stated or usual order; open, read, or summarize named code files without tracing behavior across them; answer a simple question; make a small edit with clear instructions.",
+	general: "Standard implementation, code review, debugging with a clear scope, or analysis that needs reasoning across files. Use this tier for ambiguous or tangled changes that need investigation before they can be split into commits, or when choosing an issue requires comparing priorities rather than looking it up.",
 	thinking: "A hard diagnosis, a broad refactor, or an architecture decision with major trade-offs.",
 };

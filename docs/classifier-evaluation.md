@@ -29,6 +29,19 @@ Jev's main advantage was that it sent more difficult tasks to Astra. That can in
 
 These results apply to this small set and to the tested provider paths. The expected tiers reflect judgment, not measured chat quality. Before changing the default for a team, repeat the comparison with approved examples from its own work. Measure answer quality, route cost, and missed Astra cases.
 
+## Follow-up: Routine tasks
+
+Compared the previous and updated tier instructions on six synthetic prompts with hosted Jev. This was one call per prompt and instruction set. The 55% threshold did not change. No repository content was sent. These results do not measure Luna Decisions or chat-model quality.
+
+| Task | Previous route | Updated route |
+| --- | --- | --- |
+| Split completed work into commits and push | general (93%) | cheap (95%) |
+| Look up the next open GitHub issue | cheap (70%) | cheap (95%) |
+| Read and summarize two named code files | general (67%) | cheap (99%) |
+| Investigate which mixed changes are safe to commit | general (84%) | general (100%) |
+| Review retry behavior across two files | general (97%) | general (99%) |
+| Diagnose data corruption during regional failover | thinking (98%) | thinking (97%) |
+
 ## Local follow-up: Kev-4B
 
 Tested `ggml-org/Kev-4B-GGUF:Q4_K_M` at revision `f4624b6bb7072f1bab726a622c1cad3f96030b9e` on a 48 GB Apple M5 Pro. Pi 1.6.1 discovered the model as a native `typesafe-system-one` classifier after an explicit load in llama.cpp 1.0.0. The test used the same 18 prompts and the same 55% threshold.

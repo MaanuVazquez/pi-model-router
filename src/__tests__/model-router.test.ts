@@ -26,6 +26,7 @@ test("routes new turns, keeps the active model, and logs decisions only when ena
 	router({
 		on() {},
 		registerCommand() {},
+		registerEntryRenderer() {},
 		registerVirtualModel(route: ExtensionVirtualModel) { definition = route; },
 	} as unknown as ExtensionAPI);
 	assert.ok(definition);
@@ -49,9 +50,10 @@ test("routes new turns, keeps the active model, and logs decisions only when ena
 	};
 	const registry = {
 		getAvailable: () => available,
-		getAvailableOfType: async (_type: string, provider: string) => provider === "typesafe"
-			? [{ provider, id: "jev-latest" }]
-			: [{ provider, id: "gpt-6-luna" }],
+		async getAvailableOfType(type: string, provider: string) {
+			if (type === "chat") return available.filter((model) => model.provider === provider);
+			return provider === "typesafe" ? [{ provider, id: "jev-latest" }] : [{ provider, id: "gpt-6-luna" }];
+		},
 		classify: async (model: Pick<ClassifierResult, "provider">) => {
 			calls.push(model.provider);
 			if (model.provider === "typesafe") {

@@ -40,6 +40,7 @@ test("reports recent routes and lists cheap-tier threshold candidates for review
 		entry("gpt-6.2-astra", "accepted", choice("astra", 0.9)),
 		entry(sol, "low-probability", choice("luna", 0.53), now - 25 * 60 * 60 * 1000),
 		entry("anthropic/claude-sonnet", "accepted", choice("general", 0.9), now, "general"),
+		JSON.stringify({ timestamp: new Date(now).toISOString(), selectedModel: sol, selectedTier: "general", corrected: true, attempts: [] }),
 		"{",
 	].join("\n"), { mode: 0o600 });
 
@@ -49,13 +50,15 @@ test("reports recent routes and lists cheap-tier threshold candidates for review
 		registerCommand(name: string, options: Parameters<ExtensionAPI["registerCommand"]>[1]) {
 			if (name === "router-report") command = options;
 		},
+		registerEntryRenderer() {},
 		registerVirtualModel() {},
 	} as unknown as ExtensionAPI);
 	assert.ok(command);
 	let output = "";
 	const ctx = { ui: { notify(message: string) { output = message; } } } as ExtensionCommandContext;
 	await command.handler("", ctx);
-	assert.match(output, /Routes: Luna 1, Sol 5, Astra 1/);
+	assert.match(output, /Routes: Luna 1, Sol 6, Astra 1/);
+	assert.match(output, /Applied prompt corrections: 1/);
 	assert.match(output, /accepted general 2, low-confidence cheap 2, no classifier choice 1, other 1/);
 	assert.match(output, /other models anthropic\/claude-sonnet 1/);
 	assert.match(output, /50% cheap threshold would reconsider 1 general routes/);

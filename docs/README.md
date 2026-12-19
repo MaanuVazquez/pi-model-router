@@ -64,21 +64,29 @@ Choose **Automatic (Jev, then Luna Decisions)** to restore the default classifie
 
 | Tier | Tasks |
 | --- | --- |
-| cheap | Short answers, simple lookups, and small edits |
-| general | Standard implementation, reviews, and debugging |
+| cheap | Routine work: split completed changes into commits and push, look up the next GitHub issue, read or summarize named files, or make a small edit |
+| general | Standard implementation, code review, debugging, or analysis across files |
 | thinking | Hard diagnosis, broad refactors, and architecture trade-offs |
 
 Luna Decisions is a classifier. It does not set the chat model for any tier.
 
 In automatic mode, the router tries hosted Jev first. If Jev is unavailable or returns an error, such as a quota or rate limit, the router tries Luna Decisions. If neither classifier is available or both return errors, the router uses the general tier. A successful classifier result below 55% also uses the general tier without a second classifier call.
 
-The classifier gets up to 8,000 characters from the current user message and 2,000 from the previous user message. It gets an image flag but no image data, tool output, or separate repository files. The classifier provider receives this input. In automatic mode, TypeSafe receives it when Jev is called, and OpenAI receives it when Luna Decisions is called.
+The classifier gets up to 8,000 characters from the current user message and 2,000 from the previous user message. It gets an image flag but no image data, tool output, or separate repository files. The classifier provider receives this input. In automatic mode, TypeSafe receives it when Jev is called, and OpenAI receives it when Luna Decisions is called. If you save [correction examples](#correct-a-routed-reply), classifier calls can also include those examples.
 
 For each new user turn, the router starts with the first available model in the selected tier. If a provider reports a rate limit or a usage quota error, the router moves to the next available model in that tier and resumes the same turn. If the error includes a reset or retry time, the router saves that availability timestamp in `model-router-availability.json` in the Pi agent directory and skips that model until the timestamp passes. If all configured models in a tier have future timestamps, the router falls back to the first available model in the tier.
 
 If Antigravity reports that the current turn is too large, the router skips models from the failed provider and resumes on the next available model from a different provider in the same tier. It does not switch tiers during failover. If there is no backup left, Pi handles the error as usual.
 
 Tool follow-ups stay on the model that answered last unless a higher-priority model in the same tier has a saved availability timestamp that has now passed. When that timestamp passes, the router switches back to the higher-priority model on the next user turn or tool follow-up and clears the expired timestamp. Retries for other errors stay on the failed model. Direct requests, such as compaction summaries, use the first available cheap model but do not switch models after a provider error. Pi clamps the requested thinking level to the chosen model's supported levels.
+
+## Correct a routed reply
+
+Pi shows `Model used: provider/model (cheap|coding|thinking)` below each completed text reply from the router. The line names the model that answered, including after failover. It is part of the local transcript and is not sent to models. The label `coding` is the existing `general` tier in `/model-router`.
+
+Run `/model-router-should cheap`, `/model-router-should coding`, or `/model-router-should thinking` to correct the last routed reply on the current branch. The router saves the corrected prompt as an example. Future classifier calls use examples from the same working directory to guide routing for similar tasks. The classifier still decides the tier for each new prompt. The normal 55% threshold applies. An exact repeat uses the saved tier directly. The correction does not redo the reply or change tier models. Prompts with images are not eligible. Run `/model-router-should clear` after a reply to remove the example for that prompt.
+
+The private `model-router.json` file stores up to 60 examples, with up to six recent examples for each working directory. Each example includes up to 2,000 characters of prompt text. The router sends the example text and tier to the active classifier provider, but does not send the example's directory path or hash. This happens even when routing logs are off. Do not correct prompts that contain secrets or data you cannot send to the classifier. Older hash-only corrections still match exact prompts. To teach the classifier from one, correct that prompt again.
 
 ## Set model availability from other extensions
 

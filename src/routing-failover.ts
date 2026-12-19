@@ -1,28 +1,38 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { VIRTUAL_MODEL_STATE_ENTRY } from "@earendil-works/pi-coding-agent";
-import type { ExtensionAPI, ExtensionContext, ModelRoute, VirtualModelStateData } from "@earendil-works/pi-coding-agent";
-import { ANTIGRAVITY_TURN_LIMIT, ROUTER_ID, ROUTER_PROVIDER, ROUTING_TIERS, USAGE_ERROR } from "./constants.ts";
+import type { ExtensionAPI, ExtensionContext, ModelRoute } from "@earendil-works/pi-coding-agent";
+import { ANTIGRAVITY_TURN_LIMIT, USAGE_ERROR } from "./constants.ts";
 import { loadModelAvailability, modelKey, parseQuotaResetTime, setModelAvailability } from "./model-availability.ts";
 import { loadRoutingSettings } from "./routing-settings.ts";
-import type { ModelAvailabilityMap, ModelReference, RoutingState, RoutingTier } from "./types.ts";
+import { getRoutingState } from "./routing-state.ts";
+import type { ModelAvailabilityMap, ModelReference, RoutingTier } from "./types.ts";
 
-export function availableModel(
+export async function availableModel(
 	registry: ExtensionContext["modelRegistry"],
 	models: ModelReference[],
 	availability?: ModelAvailabilityMap,
 	now = Date.now(),
-): ModelRoute["model"] | undefined {
-	const available = registry.getAvailable();
-	let fallback: ModelRoute["model"] | undefined;
-	for (const model of models) {
-		const match = available.find((candidate) => candidate.api !== "pi-virtual" &&
-			candidate.provider === model.provider && candidate.id === model.id);
-		if (!match) continue;
-		const availableAt = availability?.[modelKey(model)];
-		if (availableAt === undefined || availableAt <= now) return match;
-		fallback ??= match;
+	signal?: AbortSignal,
+): Promise<ModelRoute["model"] | undefined> {
+	const cached = registry.getAvailable();
+	const fresh = new Map<string, readonly ModelRoute["model"][]>();
+	const ready = (model: ModelReference) => (availability?.[modelKey(model)] ?? 0) <= now;
+	for (const model of [...models.filter(ready), ...models.filter((model) => !ready(model))]) {
+		signal?.throwIfAborted();
+		const matches = (candidate: ModelRoute["model"]) => candidate.api !== "pi-virtual" &&
+			candidate.provider === model.provider && candidate.id === model.id;
+		const cachedMatch = cached.find(matches);
+		if (cachedMatch) return cachedMatch;
+
+		// Pi's cached list can lag behind the provider catalog used by the model picker.
+		let providerModels = fresh.get(model.provider);
+		if (!providerModels) {
+			providerModels = await registry.getAvailableOfType("chat", model.provider, { signal }).catch(() => []);
+			fresh.set(model.provider, providerModels);
+		}
+		signal?.throwIfAborted();
+		const match = providerModels.find(matches);
+		if (match) return match;
 	}
-	return fallback;
 }
 
 export async function recoveredHigherModel(
@@ -42,7 +52,7 @@ export async function recoveredHigherModel(
 		return availableAt !== undefined && availableAt <= now;
 	});
 	if (!ready.length) return;
-	const promoted = availableModel(registry, ready);
+	const promoted = await availableModel(registry, ready);
 	if (!promoted) return;
 	await setModelAvailability({ provider: promoted.provider, id: promoted.id, availableAt: null }).catch(() => {});
 	return promoted;
@@ -90,21 +100,13 @@ export function registerFailoverRecovery(pi: ExtensionAPI) {
 	pi.on("agent_settled", () => { pending = undefined; });
 	// Recover errors that Pi leaves at the end of a run.
 	pi.on("agent_before_settle", async (event, ctx) => {
-		if (event.outcome !== "error" || ctx.model?.provider !== ROUTER_PROVIDER || ctx.model.id !== ROUTER_ID) return;
+		if (event.outcome !== "error") return;
+		const state = getRoutingState(ctx);
+		if (!state) return;
 		const entry = event.context.contextEntries.findLast((entry) => entry.messages.length);
 		const message = entry?.messages.at(-1);
 		if (!entry || message?.role !== "assistant") return;
-		const branch = ctx.sessionManager.getBranch();
-		const state = branch.findLast((entry) => {
-			if (entry.type !== "custom" || entry.customType !== VIRTUAL_MODEL_STATE_ENTRY) return false;
-			const data = entry.data as VirtualModelStateData | undefined;
-			return data?.provider === ROUTER_PROVIDER && data.modelId === ROUTER_ID;
-		});
-		const tier = state?.type === "custom"
-			? (state.data as VirtualModelStateData<RoutingState>).state?.tier
-			: undefined;
-		if (!tier || !ROUTING_TIERS.includes(tier)) return;
-		pending = await failoverModel(ctx.modelRegistry, tier, message);
+		pending = await failoverModel(ctx.modelRegistry, state.tier, message);
 		if (!pending) return;
 		return {
 			entries: [...event.entries, { type: "context_edit", targetId: entry.sourceEntry.id, replacement: null }],
