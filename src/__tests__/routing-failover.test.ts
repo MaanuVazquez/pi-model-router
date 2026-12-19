@@ -7,7 +7,7 @@ import { createAssistantMessageEventStream, type AssistantMessage } from "@earen
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import router from "../model-router.ts";
 
-test("Pi resumes the same turn on ordered backups after quota and rate limits", async (t) => {
+test("Pi resumes the same turn on ordered backups after provider limits", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "pi-router-failover-"));
 	const originalDir = process.env.PI_CODING_AGENT_DIR;
 	const originalLog = process.env.PI_MODEL_ROUTER_LOG;
@@ -30,6 +30,7 @@ test("Pi resumes the same turn on ordered backups after quota and rate limits", 
 	const calls: string[] = [];
 	const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 	const backupErrors = ["HTTP 503: server error", "HTTP 429: too many requests", "insufficient_quota"];
+	let primaryError = "insufficient_quota";
 	let lastError: string | undefined;
 	const settingsManager = SettingsManager.inMemory({ retry: { enabled: true, maxRetries: 2, baseDelayMs: 1 } });
 	const resourceLoader = new DefaultResourceLoader({
@@ -42,7 +43,7 @@ test("Pi resumes the same turn on ordered backups after quota and rate limits", 
 				})),
 				streamSimple(model) {
 					calls.push(model.id);
-					const errorMessage = model.id === "primary" ? "insufficient_quota"
+					const errorMessage = model.id === "primary" ? primaryError
 						: model.id === "backup" ? backupErrors.shift() : lastError;
 					const stream = createAssistantMessageEventStream();
 					const message: AssistantMessage = {
@@ -81,4 +82,14 @@ test("Pi resumes the same turn on ordered backups after quota and rate limits", 
 	const failure = sessionManager.buildSessionContext().messages.at(-1);
 	assert.ok(failure?.role === "assistant");
 	assert.equal(failure.errorMessage, lastError);
+
+	calls.length = 0;
+	primaryError = "Error: The current turn is too large for Antigravity. Shorten your message or start a new turn with smaller tool results.\n If this looks like a pi bug, use /bug to send a report to the developers.";
+	lastError = undefined;
+	await session.prompt("Continue this task on another provider.");
+	assert.deepEqual(calls, ["primary", "last"]);
+	const recovered = sessionManager.buildSessionContext().messages.at(-1);
+	assert.ok(recovered?.role === "assistant");
+	assert.equal(recovered.provider, otherProvider);
+	assert.equal(recovered.stopReason, "stop");
 });
