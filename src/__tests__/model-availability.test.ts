@@ -73,7 +73,7 @@ test("saves quota reset timestamps, skips cooled-down models, and switches back 
 
 	const calls: string[] = [];
 	const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-	let primaryError: string | undefined = "HTTP 429: rate limit exceeded. Try again in 10m.";
+	let primaryError: string | undefined = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h31m45s.";
 	let backupCallsTool = false;
 	let emitAvailability: ((data: unknown) => void) | undefined;
 
@@ -144,12 +144,16 @@ test("saves quota reset timestamps, skips cooled-down models, and switches back 
 	await session.setModel(model);
 
 	// 1. Primary hits a quota error with a reset time and fails over to backup.
+	const beforeQuotaError = Date.now();
 	await session.prompt("First task.");
+	const afterQuotaError = Date.now();
 	assert.deepEqual(calls, ["primary", "backup"]);
 	const availabilityFile = join(dir, MODEL_AVAILABILITY_FILE);
 	assert.equal((await stat(availabilityFile)).mode & 0o777, 0o600);
 	const saved = await loadModelAvailability();
-	assert.ok(saved[`${provider}/primary`] > Date.now());
+	const availableAt = saved[`${provider}/primary`];
+	const resetDelay = 12_705_000;
+	assert.ok(availableAt >= beforeQuotaError + resetDelay && availableAt <= afterQuotaError + resetDelay);
 
 	// 2. Next turn skips primary while its saved timestamp is in the future.
 	calls.length = 0;
