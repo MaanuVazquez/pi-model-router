@@ -74,9 +74,37 @@ In automatic mode, the router tries hosted Jev first. If Jev is unavailable or r
 
 The classifier gets up to 8,000 characters from the current user message and 2,000 from the previous user message. It gets an image flag but no image data, tool output, or separate repository files. The classifier provider receives this input. In automatic mode, TypeSafe receives it when Jev is called, and OpenAI receives it when Luna Decisions is called.
 
-For each new user turn, the router starts with the first available model in the selected tier. If a provider reports a rate limit or a usage quota error, the router moves to the next available model in that tier and resumes the same turn. If Antigravity reports that the current turn is too large, the router skips models from the failed provider and resumes on the next available model from a different provider in the same tier. It does not switch tiers or return to an earlier model during failover. If there is no backup left, Pi handles the error as usual. A new user turn starts at the top of its list again.
+For each new user turn, the router starts with the first available model in the selected tier. If a provider reports a rate limit or a usage quota error, the router moves to the next available model in that tier and resumes the same turn. If the error includes a reset or retry time, the router saves that availability timestamp in `model-router-availability.json` in the Pi agent directory and skips that model until the timestamp passes. If all configured models in a tier have future timestamps, the router falls back to the first available model in the tier.
 
-Tool follow-ups stay on the model that answered last. Retries for other errors stay on the failed model. Direct requests, such as compaction summaries, use the first available cheap model but do not switch models after a provider error. Pi clamps the requested thinking level to the chosen model's supported levels.
+If Antigravity reports that the current turn is too large, the router skips models from the failed provider and resumes on the next available model from a different provider in the same tier. It does not switch tiers during failover. If there is no backup left, Pi handles the error as usual.
+
+Tool follow-ups stay on the model that answered last unless a higher-priority model in the same tier has a saved availability timestamp that has now passed. When that timestamp passes, the router switches back to the higher-priority model on the next user turn or tool follow-up and clears the expired timestamp. Retries for other errors stay on the failed model. Direct requests, such as compaction summaries, use the first available cheap model but do not switch models after a provider error. Pi clamps the requested thinking level to the chosen model's supported levels.
+
+## Set model availability from other extensions
+
+Other extensions can set or clear a model's availability timestamp in two ways:
+
+1. Emit an event on `pi.events`:
+
+   ```ts
+   pi.events.emit("model-router:set-availability", {
+     provider: "openai",
+     id: "gpt-6.2-sol",
+     availableAt: Date.now() + 5 * 60_000, // epoch ms, ISO string, Date, or null to clear
+   });
+   ```
+
+2. Call the exported helper function:
+
+   ```ts
+   import { setModelAvailability } from "pi-model-router/src/model-router.ts";
+
+   await setModelAvailability({
+     provider: "openai",
+     id: "gpt-6.2-sol",
+     availableAt: "2026-12-19T18:00:00Z", // epoch ms, ISO string, Date, or null to clear
+   });
+   ```
 
 ## Record routing decisions
 

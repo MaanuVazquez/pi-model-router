@@ -10,6 +10,14 @@ export interface ModelReference {
 	id: string;
 }
 
+export type ModelAvailabilityTimestamp = number | string | Date;
+
+export interface ModelAvailabilityUpdate extends ModelReference {
+	availableAt: ModelAvailabilityTimestamp | null;
+}
+
+export type ModelAvailabilityMap = Record<string, number>;
+
 export type RoutingChoice = ["classifier", ModelReference?] | [RoutingTier, ModelReference[]];
 
 export interface RoutingSettings {

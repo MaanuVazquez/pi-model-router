@@ -4,12 +4,13 @@ import {
 	AUTOMATIC_CLASSIFIER, CLASSIFIERS, MIN_TIER_PROBABILITY, PROVIDER, ROUTER_DEFAULT_SETUP,
 	ROUTER_ID, ROUTER_PROVIDER, ROUTER_SETUP, ROUTING_OPTIONS, ROUTING_TIERS, SAVE_MODEL_ORDER, TASK_TIERS,
 } from "./constants.ts";
+import { loadModelAvailability, modelKey, registerModelAvailabilityListener, setModelAvailability } from "./model-availability.ts";
 import { selectModel } from "./model-picker.ts";
-import { availableModel, failoverModel, registerFailoverRecovery } from "./routing-failover.ts";
+import { availableModel, failoverModel, recoveredHigherModel, registerFailoverRecovery } from "./routing-failover.ts";
 import { logRoutingDecision } from "./routing-log.ts";
 import { registerRoutingReport } from "./routing-report.ts";
 import { loadRoutingSettings, saveRoutingChoice } from "./routing-settings.ts";
-import type { ClassifierAttempt, ModelReference, RoutingInput, RoutingSettings, RoutingState, RoutingTier, UserMessage } from "./types.ts";
+import type { ClassifierAttempt, ModelAvailabilityMap, ModelReference, RoutingInput, RoutingSettings, RoutingState, RoutingTier, UserMessage } from "./types.ts";
 
 function modelLabel(model: ModelReference): string {
 	return `${model.provider}/${model.id}`;
@@ -85,8 +86,13 @@ async function classifyTask(input: RoutingInput, registry: ExtensionContext["mod
 	return "general";
 }
 
+export { MODEL_AVAILABILITY_EVENT } from "./constants.ts";
+export { loadModelAvailability, setModelAvailability } from "./model-availability.ts";
+export type { ModelAvailabilityMap, ModelAvailabilityTimestamp, ModelAvailabilityUpdate } from "./types.ts";
+
 export default function (pi: ExtensionAPI) {
 	registerRoutingReport(pi);
+	registerModelAvailabilityListener(pi);
 	const takeRecoveryModel = registerFailoverRecovery(pi);
 	pi.on("session_start", async (_event, ctx) => {
 		if (!ctx.hasUI) return;
@@ -183,6 +189,12 @@ export default function (pi: ExtensionAPI) {
 				const next = await failoverModel(modelRegistry, tierOnRetry, failed.message);
 				if (next) return { model: next, thinkingLevel: request.thinkingLevel };
 			}
+			if (request.reason === "continuation" && request.state?.tier && request.previous && request.previous.model.api !== "pi-virtual") {
+				const promoted = await recoveredHigherModel(modelRegistry, request.state.tier, request.previous.model);
+				if (promoted) {
+					return { model: promoted, thinkingLevel: request.previous.thinkingLevel ?? request.thinkingLevel };
+				}
+			}
 			const sticky = request.reason === "retry"
 				? request.failed ?? request.previous
 				: request.reason === "continuation" ? request.previous : undefined;
@@ -199,8 +211,14 @@ export default function (pi: ExtensionAPI) {
 				: request.reason === "direct" ? "cheap" : "general";
 			const configured = mappings[tier];
 			if (!configured) throw new Error(ROUTER_SETUP);
-			const model = availableModel(modelRegistry, configured);
+			const availability = await loadModelAvailability().catch(() => ({} as ModelAvailabilityMap));
+			const now = Date.now();
+			const model = availableModel(modelRegistry, configured, availability, now);
 			if (!model) throw new Error(`No configured models are available. Run /model-router ${tier} to choose an available model.`);
+			const selectedAvailableAt = availability[modelKey(model)];
+			if (selectedAvailableAt !== undefined && selectedAvailableAt <= now) {
+				await setModelAvailability({ provider: model.provider, id: model.id, availableAt: null }).catch(() => {});
+			}
 			if (input) {
 				await logRoutingDecision({
 					timestamp: new Date().toISOString(), selectedTier: tier, input, attempts,
